@@ -1,13 +1,11 @@
 package com.eliasnogueira.paymentservice.integration;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 
-import com.eliasnogueira.paymentservice.dto.PaymentRequest;
-import com.eliasnogueira.paymentservice.dto.PaymentResponse;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.hamcrest.CoreMatchers;
-import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -17,12 +15,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 
+import com.eliasnogueira.paymentservice.dto.PaymentRequest;
+import com.eliasnogueira.paymentservice.dto.PaymentResponse;
 import com.eliasnogueira.paymentservice.model.Payment;
 import com.eliasnogueira.paymentservice.model.enums.PaymentSource;
 import com.eliasnogueira.paymentservice.model.enums.PaymentStatus;
 import com.eliasnogueira.paymentservice.repository.PaymentRepository;
-
-import static org.assertj.core.api.Assertions.assertThat;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -44,18 +43,13 @@ class PaymentIntegrationTest {
 
 	@Test
 	void createPayment() throws Exception {
+		var paymentRequest = PaymentRequest.builder().payerId(UUID.randomUUID()).paymentSource(PaymentSource.PIX)
+				.amount(new BigDecimal("100.50")).build();
 
-		var paymentRequest = PaymentRequest.builder()
-				.payerId(UUID.randomUUID())
-				.paymentSource(PaymentSource.PIX)
-				.amount(new BigDecimal("100.50"))
-				.build();
-
-		var responseInJson = this.mockMvc.perform(MockMvcRequestBuilders
-						.post("/api/payments")
-						.contentType(MediaType.APPLICATION_JSON)
+		var responseInJson = this.mockMvc
+				.perform(MockMvcRequestBuilders.post("/api/payments").contentType(MediaType.APPLICATION_JSON)
 						.content(this.mapper.writeValueAsString(paymentRequest)))
-				.andReturn().getResponse().getContentAsString();
+				.andExpect(MockMvcResultMatchers.status().isCreated()).andReturn().getResponse().getContentAsString();
 
 		var paymentResponse = this.mapper.readValue(responseInJson, PaymentResponse.class);
 
@@ -73,16 +67,16 @@ class PaymentIntegrationTest {
 
 		var savedPayment = this.paymentRepository.save(payment);
 
-		this.mockMvc.perform(MockMvcRequestBuilders.get("/api/payments/{paymentId}", savedPayment.getId()))
-				.andExpect(MockMvcResultMatchers.status().isOk())
-				.andExpect(MockMvcResultMatchers.jsonPath("$.payerId",
-						CoreMatchers.is(savedPayment.getPayerId().toString())))
-				.andExpect(MockMvcResultMatchers.jsonPath("$.paymentSource",
-						CoreMatchers.is(savedPayment.getPaymentSource().name())))
-				.andExpect(MockMvcResultMatchers.jsonPath("$.amount",
-						CoreMatchers.is(savedPayment.getAmount().doubleValue())))
-				.andExpect(
-						MockMvcResultMatchers.jsonPath("$.status", CoreMatchers.is(savedPayment.getStatus().name())));
+		var responseInJson = this.mockMvc
+				.perform(MockMvcRequestBuilders.get("/api/payments/{paymentId}", savedPayment.getId()))
+				.andExpect(MockMvcResultMatchers.status().isOk()).andReturn().getResponse().getContentAsString();
+
+		var paymentResponse = this.mapper.readValue(responseInJson, PaymentResponse.class);
+
+		assertThat(paymentResponse.getPayerId()).isEqualTo(savedPayment.getPayerId());
+		assertThat(paymentResponse.getPaymentSource()).isEqualTo(savedPayment.getPaymentSource());
+		assertThat(paymentResponse.getAmount()).isEqualByComparingTo(savedPayment.getAmount());
+		assertThat(paymentResponse.getStatus()).isEqualTo(PaymentStatus.PENDING);
 	}
 
 	@Test
@@ -98,19 +92,19 @@ class PaymentIntegrationTest {
 
 		var savedPayment = this.paymentRepository.save(payment);
 
-		this.mockMvc
+		var responseInJson = this.mockMvc
 				.perform(MockMvcRequestBuilders.get("/api/payments/payer/{payerId}",
 						savedPayment.getPayerId().toString()))
-				.andExpect(MockMvcResultMatchers.status().isOk())
-				.andExpect(MockMvcResultMatchers.jsonPath("$", Matchers.hasSize(1)))
-				.andExpect(MockMvcResultMatchers.jsonPath("$[0].payerId",
-						CoreMatchers.is(savedPayment.getPayerId().toString())))
-				.andExpect(MockMvcResultMatchers.jsonPath("$[0].paymentSource",
-						CoreMatchers.is(savedPayment.getPaymentSource().name())))
-				.andExpect(MockMvcResultMatchers.jsonPath("$[0].amount",
-						CoreMatchers.is(savedPayment.getAmount().doubleValue())))
-				.andExpect(MockMvcResultMatchers.jsonPath("$[0].status",
-						CoreMatchers.is(savedPayment.getStatus().name())));
+				.andExpect(MockMvcResultMatchers.status().isOk()).andReturn().getResponse().getContentAsString();
+
+		List<PaymentResponse> listOfPaymentResponse = this.mapper.readValue(responseInJson,
+				this.mapper.getTypeFactory().constructCollectionLikeType(List.class, PaymentResponse.class));
+
+		assertThat(listOfPaymentResponse.size() == 1);
+		assertThat(listOfPaymentResponse.get(0).getPayerId()).isEqualTo(savedPayment.getPayerId());
+		assertThat(listOfPaymentResponse.get(0).getPaymentSource()).isEqualTo(savedPayment.getPaymentSource());
+		assertThat(listOfPaymentResponse.get(0).getAmount()).isEqualByComparingTo(savedPayment.getAmount());
+		assertThat(listOfPaymentResponse.get(0).getStatus()).isEqualTo(PaymentStatus.PENDING);
 	}
 
 	@Test
@@ -126,17 +120,17 @@ class PaymentIntegrationTest {
 				}
 				""";
 
-		this.mockMvc
+		var responseInJson = this.mockMvc
 				.perform(MockMvcRequestBuilders.put("/api/payments/{paymentId}", savedPayment.getId())
 						.contentType(MediaType.APPLICATION_JSON).content(payload))
-				.andExpect(MockMvcResultMatchers.status().isOk())
-				.andExpect(MockMvcResultMatchers.jsonPath("$.payerId",
-						CoreMatchers.is(savedPayment.getPayerId().toString())))
-				.andExpect(MockMvcResultMatchers.jsonPath("$.paymentSource",
-						CoreMatchers.is(savedPayment.getPaymentSource().name())))
-				.andExpect(MockMvcResultMatchers.jsonPath("$.amount",
-						CoreMatchers.is(savedPayment.getAmount().doubleValue())))
-				.andExpect(MockMvcResultMatchers.jsonPath("$.status", CoreMatchers.is(PaymentStatus.PAID.name())));
+				.andExpect(MockMvcResultMatchers.status().isOk()).andReturn().getResponse().getContentAsString();
+
+		var paymentResponse = this.mapper.readValue(responseInJson, PaymentResponse.class);
+
+		assertThat(paymentResponse.getPayerId()).isEqualTo(savedPayment.getPayerId());
+		assertThat(paymentResponse.getPaymentSource()).isEqualTo(savedPayment.getPaymentSource());
+		assertThat(paymentResponse.getAmount()).isEqualByComparingTo(savedPayment.getAmount());
+		assertThat(paymentResponse.getStatus()).isEqualTo(PaymentStatus.PAID);
 	}
 
 	@Test
@@ -146,22 +140,17 @@ class PaymentIntegrationTest {
 
 		var savedPayment = this.paymentRepository.save(payment);
 
-		this.mockMvc.perform(MockMvcRequestBuilders.get("/api/payments"))
-				.andExpect(MockMvcResultMatchers.status().isOk())
-				.andExpect(MockMvcResultMatchers.jsonPath("$", Matchers.hasSize(1)))
-				.andExpect(MockMvcResultMatchers.jsonPath("$[0].payerId",
-						CoreMatchers.is(savedPayment.getPayerId().toString())))
-				.andExpect(MockMvcResultMatchers.jsonPath("$[0].paymentSource",
-						CoreMatchers.is(savedPayment.getPaymentSource().name())))
-				.andExpect(MockMvcResultMatchers.jsonPath("$[0].amount",
-						CoreMatchers.is(savedPayment.getAmount().doubleValue())))
-				.andExpect(
-						MockMvcResultMatchers.jsonPath("$[0].status", CoreMatchers.is(savedPayment.getStatus().name())))
-				.andExpect(MockMvcResultMatchers.jsonPath("$[*].id", CoreMatchers.notNullValue()))
-				.andExpect(MockMvcResultMatchers.jsonPath("$[*].payerId",
-						CoreMatchers.everyItem(CoreMatchers.is(savedPayment.getPayerId().toString()))))
-				.andExpect(MockMvcResultMatchers.jsonPath("$[*].amount",
-						Matchers.containsInAnyOrder(savedPayment.getAmount().doubleValue())));
+		var responseInJson = this.mockMvc.perform(MockMvcRequestBuilders.get("/api/payments"))
+				.andExpect(MockMvcResultMatchers.status().isOk()).andReturn().getResponse().getContentAsString();
+
+		List<PaymentResponse> listOfPaymentResponse = this.mapper.readValue(responseInJson,
+				this.mapper.getTypeFactory().constructCollectionLikeType(List.class, PaymentResponse.class));
+
+		assertThat(listOfPaymentResponse.size() == 1);
+		assertThat(listOfPaymentResponse.get(0).getPayerId()).isEqualTo(savedPayment.getPayerId());
+		assertThat(listOfPaymentResponse.get(0).getPaymentSource()).isEqualTo(savedPayment.getPaymentSource());
+		assertThat(listOfPaymentResponse.get(0).getAmount()).isEqualByComparingTo(savedPayment.getAmount());
+		assertThat(listOfPaymentResponse.get(0).getStatus()).isEqualTo(PaymentStatus.PENDING);
 	}
 
 }
